@@ -280,19 +280,54 @@ elseif(MACOS)
         ")
     endif()
 
-    # Find or fetch create-dmg tool
-    find_program(CREATE_DMG_PROGRAM create-dmg)
-    if(NOT CREATE_DMG_PROGRAM)
-        message(STATUS "QGC: Fetching create-dmg tool via CPM")
-        CPMAddPackage(
-            NAME create-dmg
-            GITHUB_REPOSITORY create-dmg/create-dmg
-            GIT_TAG v1.2.3
-            DOWNLOAD_ONLY YES
-        )
-        set(CREATE_DMG_PROGRAM "${create-dmg_SOURCE_DIR}/create-dmg")
-    endif()
+    # DMG packaging is opt-in: `cmake --install` yields the standalone
+    # QGroundControl.app by default; CI/release builds pass -DQGC_MACOS_CREATE_DMG=ON.
+    option(QGC_MACOS_CREATE_DMG "Package the deployed macOS bundle into a DMG at install time" OFF)
+    if(QGC_MACOS_CREATE_DMG)
+        # Find or fetch create-dmg tool
+        find_program(CREATE_DMG_PROGRAM create-dmg)
+        if(NOT CREATE_DMG_PROGRAM)
+            message(STATUS "QGC: Fetching create-dmg tool via CPM")
+            CPMAddPackage(
+                NAME create-dmg
+                GITHUB_REPOSITORY create-dmg/create-dmg
+                GIT_TAG v1.2.3
+                DOWNLOAD_ONLY YES
+            )
+            set(CREATE_DMG_PROGRAM "${create-dmg_SOURCE_DIR}/create-dmg")
+        endif()
 
-    install(CODE "set(CREATE_DMG_PROGRAM \"${CREATE_DMG_PROGRAM}\")")
-    install(SCRIPT "${CMAKE_SOURCE_DIR}/cmake/install/CreateMacDMG.cmake")
+        install(CODE "set(CREATE_DMG_PROGRAM \"${CREATE_DMG_PROGRAM}\")")
+        install(SCRIPT "${CMAKE_SOURCE_DIR}/cmake/install/CreateMacDMG.cmake")
+    endif()
+endif()
+
+# ----------------------------------------------------------------------------
+# Produce a ready-to-run standalone bundle as part of a normal build.
+# ----------------------------------------------------------------------------
+# When ON, every build runs the platform deploy via `cmake --install` —
+# macdeployqt on macOS, windeployqt (+ installer) on Windows, linuxdeploy/
+# AppImage on Linux — into CMAKE_INSTALL_PREFIX. This reuses the same deploy
+# that CI uses (correct Qt plugin/QML handling) rather than invoking the deploy
+# tools directly, so a plain build (e.g. Qt Creator's Build) yields a
+# ready-to-use standalone binary.
+#
+# Default ON for local/interactive builds; OFF under CI, which runs the build
+# and `cmake --install` as separate steps — deploying during the build too
+# would run the deploy twice and slow the pipeline. GitHub Actions sets CI.
+if(DEFINED ENV{CI})
+    set(_qgc_deploy_on_build_default OFF)
+else()
+    set(_qgc_deploy_on_build_default ON)
+endif()
+option(QGC_DEPLOY_ON_BUILD "Deploy a standalone bundle into CMAKE_INSTALL_PREFIX after each build" ${_qgc_deploy_on_build_default})
+if(QGC_DEPLOY_ON_BUILD AND NOT ANDROID AND NOT IOS)
+    add_custom_target(qgc-deploy ALL
+        COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_BINARY_DIR}" --config $<CONFIG>
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+        COMMENT "QGC: deploying standalone bundle into ${CMAKE_INSTALL_PREFIX} (QGC_DEPLOY_ON_BUILD)"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_dependencies(qgc-deploy ${CMAKE_PROJECT_NAME})
 endif()
