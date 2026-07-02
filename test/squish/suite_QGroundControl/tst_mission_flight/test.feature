@@ -5,7 +5,16 @@ Feature: Mission flight
 
     Scenario: Plan, upload and fly a mission
         Given a simulated vehicle is connected
+        Then the toolbar status becomes "Ready"
+        And the GPS indicator shows "14" satellites
         When I plan a mission with a takeoff and "3" waypoints
+        Then the mission is pending upload
+        When I attach an application screenshot named "Planned mission"
         And I upload the mission to the vehicle
-        Then the vehicle flies the mission to completion
+        Then the mission upload completes
+        When I open the view-select dropdown
+        And I select the "Fly" view
+        Then the toolbar status becomes one of "Armed, Flying"
+        And the vehicle flies the mission to completion
         And the mission results are recorded
+        When I attach an application screenshot named "Mission complete"

@@ -152,6 +152,17 @@ class FakeVehicle:
             ms * 1000, 3, int(self.lat * 1e7), int(self.lon * 1e7),
             int(self.alt * 1000), 120, 120, 0, 0, 14)
 
+        # BATTERY_STATUS drives QGC's battery indicator (SYS_STATUS alone does
+        # not create a battery group). Positional args only: keyword names and
+        # trailing optional args vary between pymavlink versions.
+        try:
+            voltages = [12600] + [65535] * 9
+            self.mav.battery_status_send(
+                0, mavlink.MAV_BATTERY_FUNCTION_ALL, mavlink.MAV_BATTERY_TYPE_LIPO,
+                2500, voltages, 250, 1500, 15, 87)
+        except Exception:
+            pass  # battery indicator simply stays hidden on incompatible pymavlink
+
         rel_alt = int((self.alt - self.args.alt + (5000 if self.flying else 0)))
         self.mav.global_position_int_send(
             ms, int(self.lat * 1e7), int(self.lon * 1e7),

@@ -1,0 +1,4 @@
+# Attachments written next to test cases by squishrunner text/stdout report
+# generators (test.attachImage & co.); the html generator keeps them in the
+# report directory instead.
+suite_*/tst_*/attachments/
