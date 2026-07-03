@@ -56,12 +56,22 @@ def hook(context):
             test.log("CocoQML tracker plugin install skipped: %s" % exc)
 
 
-# Terminate the AUT at the end of each scenario so the next scenario / test case
-# starts from a freshly launched QGroundControl. On macOS ApplicationContext
-# exposes no kill(), and detach() does not stop the QGC GUI process (QGC also
-# runs a graceful-shutdown handler on SIGTERM), so we detach and then SIGKILL it
-# by pid and wait until it is gone. QGC is effectively single-instance, so a new
-# instance cannot be hooked until the previous one has exited.
+def _processGone(pid, timeoutS):
+    deadline = time.time() + timeoutS
+    while time.time() < deadline:
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+# Terminate the AUT at the end of each scenario so the next one starts from a
+# freshly launched QGroundControl (it is effectively single-instance). Ask for
+# a clean quit first -- Coco-instrumented builds write their .csexe coverage
+# reports only on a clean exit -- then SIGKILL as fallback (detach() does not
+# stop QGC and its SIGTERM handler can hang).
 @OnScenarioEnd
 def hook(context):
     # Stop the MAVLink simulator subprocess if a scenario started one.
@@ -75,6 +85,17 @@ def hook(context):
     for ctx in applicationContextList():
         pid = ctx.pid
         try:
+            setApplicationContext(ctx)
+            # Prompt-free close (MainWindow.qml): skips the unsaved-mission /
+            # active-connection confirmations.
+            win = waitForObject({"type": "QQuickApplicationWindow",
+                                 "unnamed": 1, "visible": 1}, 3000)
+            win.finishCloseProcess()
+        except Exception:
+            pass
+        if pid:
+            _processGone(pid, 15)
+        try:
             ctx.detach()
         except Exception:
             pass
@@ -84,9 +105,4 @@ def hook(context):
             os.kill(pid, signal.SIGKILL)
         except OSError:
             continue
-        for _ in range(50):
-            try:
-                os.kill(pid, 0)
-            except OSError:
-                break
-            time.sleep(0.1)
+        _processGone(pid, 5)

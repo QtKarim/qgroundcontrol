@@ -161,12 +161,29 @@ def _dismissFirstRunPrompts():
 
 
 def _terminateApplication():
-    """Stop all attached QGC instances. detach() alone does not stop the QGC
-    GUI process (QGC runs a graceful-shutdown handler on SIGTERM), so SIGKILL
-    by pid and wait until the process is gone. QGC is effectively
-    single-instance, so a new instance cannot start until this completes."""
+    """Stop all attached QGC instances: clean quit first (Coco-instrumented
+    builds only write coverage on a clean exit), SIGKILL as fallback. QGC is
+    effectively single-instance, so a new instance cannot start until this
+    completes."""
+    def gone(pid, timeoutS):
+        deadline = time.time() + timeoutS
+        while time.time() < deadline:
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                return True
+            time.sleep(0.1)
+        return False
+
     for ctx in applicationContextList():
         pid = ctx.pid
+        try:
+            setApplicationContext(ctx)
+            waitForObject(names.mainWindow, 3000).finishCloseProcess()
+        except Exception:
+            pass
+        if pid:
+            gone(pid, 15)
         try:
             ctx.detach()
         except Exception:
@@ -177,12 +194,7 @@ def _terminateApplication():
             os.kill(pid, signal.SIGKILL)
         except OSError:
             continue
-        for _ in range(50):
-            try:
-                os.kill(pid, 0)
-            except OSError:
-                break
-            time.sleep(0.1)
+        gone(pid, 5)
 
 
 @Given("QGroundControl is running")
@@ -241,7 +253,12 @@ def _openViewSelectDropdown():
     for _ in range(5):
         if _findVisiblePopup(win) is not None:
             return
-        mouseClick(waitForObject(names.toolbar_qgcLogo))
+        try:
+            mouseClick(waitForObject(names.toolbar_qgcLogo))
+        except LookupError:
+            # A just-launched window can transiently report "not exposed".
+            snooze(1)
+            continue
         for _ in range(20):
             if _findVisiblePopup(win) is not None:
                 return
