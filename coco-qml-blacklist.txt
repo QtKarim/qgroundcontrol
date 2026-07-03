@@ -1,0 +1,4 @@
+# Files cocoqmlscanner rewrites into invalid JavaScript that coco-qml-fixup.py
+# cannot repair (here: a ternary in an arrow-function body gets unbalanced
+# parentheses). They stay uninstrumented.
+*MavlinkActionSettings.qml

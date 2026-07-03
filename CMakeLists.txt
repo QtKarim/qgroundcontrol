@@ -90,6 +90,61 @@ if(QGC_USE_CACHE)
 endif()
 
 # ----------------------------------------------------------------------------
+# Squish Coco Code Coverage (see COCO.md)
+# ----------------------------------------------------------------------------
+# Default ON: selects the Coco toolchain before project() locks the compilers
+# in. Pass -DQGC_ENABLE_COCO=OFF for a plain build. Falls back to OFF with a
+# message when it cannot apply (no Coco install, other toolchain, or a build
+# dir configured without it -- compilers are cache-baked, so switching needs
+# CMakeCache.txt + CMakeFiles/ deleted).
+option(QGC_ENABLE_COCO "Instrument the build with Squish Coco code coverage" ON)
+if(NOT QGC_ENABLE_COCO AND CMAKE_TOOLCHAIN_FILE MATCHES "cocoplugin")
+    # Coco toolchain passed explicitly; keep the flag in sync.
+    set(QGC_ENABLE_COCO ON CACHE BOOL "Instrument the build with Squish Coco code coverage" FORCE)
+endif()
+if(QGC_ENABLE_COCO)
+    # Same search as cocoplugin.cmake.
+    if(DEFINED ENV{SQUISHCOCO})
+        set(_qgc_coco_install "$ENV{SQUISHCOCO}")
+    else()
+        find_file(_qgc_coco_install SquishCoco
+            PATHS "$ENV{HOME}" /opt/ "/Applications" NO_DEFAULT_PATH)
+    endif()
+    if(NOT _qgc_coco_install)
+        message(WARNING "QGC: Squish Coco installation not found (set SQUISHCOCO or install it); "
+                        "building without coverage instrumentation")
+        set(QGC_ENABLE_COCO OFF)
+    elseif(DEFINED CMAKE_TOOLCHAIN_FILE AND NOT CMAKE_TOOLCHAIN_FILE MATCHES "cocoplugin")
+        message(STATUS "QGC: toolchain ${CMAKE_TOOLCHAIN_FILE} in use; "
+                       "building without Coco coverage instrumentation")
+        set(QGC_ENABLE_COCO OFF)
+    elseif(DEFINED CMAKE_CXX_COMPILER AND NOT CMAKE_CXX_COMPILER MATCHES "/cs[^/]+$")
+        message(WARNING "QGC: this build directory was configured without Coco; keeping it "
+                        "uninstrumented. Delete CMakeCache.txt and CMakeFiles/ to instrument it.")
+        set(QGC_ENABLE_COCO OFF)
+    endif()
+endif()
+if(QGC_ENABLE_COCO)
+    # CoverageScanner wrapper for the platform compiler; override with
+    # -DQGC_COCO_TOOLCHAIN=<file> (e.g. cocoplugin-clang.cmake on Linux).
+    if(CMAKE_HOST_WIN32)
+        set(_qgc_coco_default_toolchain "cocoplugin-visualstudio.cmake")
+    elseif(CMAKE_HOST_APPLE)
+        set(_qgc_coco_default_toolchain "cocoplugin-clang.cmake")
+    else()
+        set(_qgc_coco_default_toolchain "cocoplugin-gcc.cmake")
+    endif()
+    set(QGC_COCO_TOOLCHAIN "${CMAKE_SOURCE_DIR}/${_qgc_coco_default_toolchain}"
+        CACHE FILEPATH "Coco CoverageScanner toolchain variant used by QGC_ENABLE_COCO")
+    set(CMAKE_TOOLCHAIN_FILE "${QGC_COCO_TOOLCHAIN}"
+        CACHE FILEPATH "Squish Coco CoverageScanner toolchain" FORCE)
+    if(NOT DEFINED CMAKE_PROJECT_INCLUDE)
+        set(CMAKE_PROJECT_INCLUDE "${CMAKE_SOURCE_DIR}/coco-project-include.cmake")
+    endif()
+    message(STATUS "QGC: Squish Coco instrumentation enabled (${QGC_COCO_TOOLCHAIN})")
+endif()
+
+# ----------------------------------------------------------------------------
 # Project Declaration
 # ----------------------------------------------------------------------------
 project(${QGC_APP_NAME}
